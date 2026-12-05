@@ -45,7 +45,7 @@ use std::{
 };
 use wasmtime::{AsContext, Cache, CacheConfig, Engine, Memory};
 
-const MAX_INSTANCE_COUNT: u32 = 64;
+const MAX_INSTANCE_COUNT: u32 = 1024;
 
 #[derive(Default)]
 pub(crate) struct StoreData {
