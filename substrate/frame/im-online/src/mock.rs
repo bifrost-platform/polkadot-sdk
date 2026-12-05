@@ -28,7 +28,7 @@ use pallet_session::historical as pallet_session_historical;
 use sp_runtime::{
 	testing::UintAuthorityId,
 	traits::{BlakeTwo256, ConvertInto},
-	BuildStorage, Permill,
+	BuildStorage, Perbill, Permill,
 };
 use sp_staking::{
 	offence::{OffenceError, ReportOffence},
@@ -81,9 +81,10 @@ impl pallet_session::historical::SessionManager<u64, u64> for TestSessionManager
 }
 
 type IdentificationTuple = (u64, u64);
-type Offence = crate::UnresponsivenessOffence<IdentificationTuple>;
+type Offence = crate::UnresponsivenessOffence<IdentificationTuple, Runtime>;
 
 parameter_types! {
+	pub const DefaultSlashFraction: Perbill = Perbill::from_percent(10);
 	pub static Offences: Vec<(Vec<u64>, Offence)> = vec![];
 }
 
@@ -205,6 +206,7 @@ impl Config for Runtime {
 	type NextSessionRotation = TestNextSessionRotation;
 	type ReportUnresponsiveness = OffenceHandler;
 	type UnsignedPriority = ConstU64<{ 1 << 20 }>;
+	type DefaultSlashFraction = DefaultSlashFraction;
 	type WeightInfo = ();
 	type MaxKeys = ConstU32<10_000>;
 	type MaxPeerInHeartbeats = ConstU32<10_000>;

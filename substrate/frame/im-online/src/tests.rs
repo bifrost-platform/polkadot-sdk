@@ -21,7 +21,7 @@
 
 use super::*;
 use crate::mock::*;
-use frame_support::{assert_noop, dispatch, traits::Authorize};
+use frame_support::{assert_noop, assert_ok, dispatch, traits::Authorize};
 use sp_core::offchain::{
 	testing::{TestOffchainExt, TestTransactionPoolExt},
 	OffchainDbExt, OffchainWorkerExt, TransactionPoolExt,
@@ -33,26 +33,40 @@ use sp_runtime::{
 
 #[test]
 fn test_unresponsiveness_slash_fraction() {
-	let dummy_offence =
-		UnresponsivenessOffence { session_index: 0, validator_set_count: 50, offenders: vec![()] };
-	// A single case of unresponsiveness is not slashed.
-	assert_eq!(dummy_offence.slash_fraction(1), Perbill::zero());
+	new_test_ext().execute_with(|| {
+		let dummy_offence = UnresponsivenessOffence::<(), Runtime> {
+			session_index: 0,
+			validator_set_count: 50,
+			offenders: vec![()],
+			phantom: PhantomData,
+		};
+		// Defaults to zero when genesis did not set it.
+		assert_eq!(dummy_offence.slash_fraction(17), Perbill::zero());
 
-	assert_eq!(
-		dummy_offence.slash_fraction(5),
-		Perbill::zero(), // 0%
-	);
+		// The configured fraction applies regardless of the number of offenders.
+		SlashFraction::<Runtime>::put(Perbill::from_percent(10));
+		assert_eq!(dummy_offence.slash_fraction(1), Perbill::from_percent(10));
+		assert_eq!(dummy_offence.slash_fraction(17), Perbill::from_percent(10));
+	});
+}
 
-	assert_eq!(
-		dummy_offence.slash_fraction(7),
-		Perbill::from_parts(4200000), // 0.42%
-	);
-
-	// One third offline should be punished around 5%.
-	assert_eq!(
-		dummy_offence.slash_fraction(17),
-		Perbill::from_parts(46200000), // 4.62%
-	);
+#[test]
+fn set_slash_fraction_works() {
+	new_test_ext().execute_with(|| {
+		System::set_block_number(1);
+		let new = Perbill::from_percent(5);
+		assert_noop!(
+			ImOnline::set_slash_fraction(RuntimeOrigin::signed(1), new),
+			sp_runtime::DispatchError::BadOrigin
+		);
+		assert_noop!(
+			ImOnline::set_slash_fraction(RuntimeOrigin::root(), Perbill::zero()),
+			Error::<Runtime>::NoWritingSameValue
+		);
+		assert_ok!(ImOnline::set_slash_fraction(RuntimeOrigin::root(), new));
+		assert_eq!(SlashFraction::<Runtime>::get(), new);
+		System::assert_last_event(Event::SlashFractionSet { old: Perbill::zero(), new }.into());
+	});
 }
 
 #[test]
@@ -82,6 +96,7 @@ fn should_report_offline_validators() {
 					session_index: 2,
 					validator_set_count: 3,
 					offenders: vec![(1, 1), (2, 2), (3, 3),],
+					phantom: PhantomData,
 				}
 			)]
 		);
@@ -102,6 +117,7 @@ fn should_report_offline_validators() {
 					session_index: 3,
 					validator_set_count: 6,
 					offenders: vec![(5, 5), (6, 6),],
+					phantom: PhantomData,
 				}
 			)]
 		);

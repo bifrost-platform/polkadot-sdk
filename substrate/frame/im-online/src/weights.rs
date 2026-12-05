@@ -74,6 +74,7 @@ use core::marker::PhantomData;
 pub trait WeightInfo {
 	fn heartbeat(k: u32, ) -> Weight;
 	fn authorize_heartbeat(k: u32, ) -> Weight;
+	fn set_slash_fraction() -> Weight;
 }
 
 /// Weights for `pallet_im_online` using the Substrate node and recommended hardware.
@@ -110,6 +111,12 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		Weight::from_parts(135_000_000, 321494)
 			.saturating_add(T::DbWeight::get().reads(3_u64))
 	}
+	/// Storage: `ImOnline::SlashFraction` (r:1 w:1)
+	fn set_slash_fraction() -> Weight {
+		Weight::from_parts(18_178_000, 0)
+			.saturating_add(T::DbWeight::get().reads(1_u64))
+			.saturating_add(T::DbWeight::get().writes(1_u64))
+	}
 }
 
 // For backwards compatibility and tests.
@@ -144,5 +151,11 @@ impl WeightInfo for () {
 		// Minimum execution time: 46_000_000 picoseconds.
 		Weight::from_parts(135_000_000, 321494)
 			.saturating_add(RocksDbWeight::get().reads(3_u64))
+	}
+	/// Storage: `ImOnline::SlashFraction` (r:1 w:1)
+	fn set_slash_fraction() -> Weight {
+		Weight::from_parts(18_178_000, 0)
+			.saturating_add(RocksDbWeight::get().reads(1_u64))
+			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
 }
