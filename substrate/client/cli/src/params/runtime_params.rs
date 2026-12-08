@@ -22,9 +22,9 @@ use std::str::FromStr;
 /// Parameters used to config runtime.
 #[derive(Debug, Clone, Args)]
 pub struct RuntimeParams {
-	/// The size of the instances cache for each runtime [max: 32].
+	/// The size of the instances cache for each runtime [max: 1024].
 	///
-	/// Values higher than 32 are illegal.
+	/// Values higher than 1024 are illegal.
 	#[arg(long, default_value_t = 8, value_parser = parse_max_runtime_instances)]
 	pub max_runtime_instances: usize,
 
@@ -38,7 +38,7 @@ fn parse_max_runtime_instances(s: &str) -> Result<usize, String> {
 		.map_err(|_err| format!("Illegal `--max-runtime-instances` value: {s}"))?;
 
 	if max_runtime_instances > 1024 {
-		Err(format!("Illegal `--max-runtime-instances` value: {max_runtime_instances} is more than the allowed maximum of `32` "))
+		Err(format!("Illegal `--max-runtime-instances` value: {max_runtime_instances} is more than the allowed maximum of `1024` "))
 	} else {
 		Ok(max_runtime_instances)
 	}
