@@ -638,6 +638,33 @@ async fn call_runtime() {
 }
 
 #[tokio::test]
+async fn call_runtime_unbounded_runtime_calls_are_rpc_unsafe() {
+	let (_client, mut api, _block_sub, sub_id, block) = setup_api().await;
+	let block_hash = format!("{:?}", block.header.hash());
+	api.extensions_mut().insert(sc_rpc::DenyUnsafe::Yes);
+
+	let err = api
+		.call::<_, serde_json::Value>(
+			"chainHead_v1_call",
+			[&sub_id, &block_hash, "Core_initialize_block", "0x00"],
+		)
+		.await
+		.unwrap_err();
+	assert_matches!(err, Error::JsonRpc(err) if err.message() == "RPC call is unsafe to be called externally");
+
+	// Other runtime calls stay safe.
+	let alice_id = hex_string(&Sr25519Keyring::Alice.to_account_id().encode());
+	let response: MethodResponse = api
+		.call(
+			"chainHead_v1_call",
+			[&sub_id, &block_hash, "AccountNonceApi_account_nonce", &alice_id],
+		)
+		.await
+		.unwrap();
+	assert_matches!(response, MethodResponse::Started(_));
+}
+
+#[tokio::test]
 async fn call_runtime_without_flag() {
 	let builder = TestClientBuilder::new();
 	let backend = builder.backend();

@@ -89,7 +89,7 @@ pub trait ArchiveApi<Hash> {
 	/// # Unstable
 	///
 	/// This method is unstable and subject to change in the future.
-	#[method(name = "archive_v1_call")]
+	#[method(name = "archive_v1_call", with_extensions)]
 	fn archive_v1_call(
 		&self,
 		hash: Hash,

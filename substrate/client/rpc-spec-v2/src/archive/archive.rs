@@ -36,7 +36,7 @@ use crate::{
 
 use codec::Encode;
 use futures::FutureExt;
-use jsonrpsee::{core::async_trait, PendingSubscriptionSink};
+use jsonrpsee::{core::async_trait, Extensions, PendingSubscriptionSink};
 use sc_client_api::{
 	Backend, BlockBackend, BlockchainEvents, CallExecutor, ChildInfo, ExecutorProvider, StorageKey,
 	StorageProvider,
@@ -197,10 +197,12 @@ where
 
 	fn archive_v1_call(
 		&self,
+		ext: &Extensions,
 		hash: Block::Hash,
 		function: String,
 		call_parameters: String,
 	) -> Result<MethodResult, ArchiveError> {
+		sc_rpc::check_runtime_call_if_safe(ext, &function)?;
 		let call_parameters = Bytes::from(parse_hex_param(call_parameters)?);
 
 		let result =

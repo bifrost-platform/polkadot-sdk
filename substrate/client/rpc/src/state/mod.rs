@@ -29,7 +29,7 @@ use jsonrpsee::{core::async_trait, Extensions, PendingSubscriptionSink};
 use sc_client_api::{
 	Backend, BlockBackend, BlockchainEvents, ExecutorProvider, ProofProvider, StorageProvider,
 };
-use sc_rpc_api::{check_if_safe, DenyUnsafe};
+use sc_rpc_api::{check_if_safe, check_runtime_call_if_safe, DenyUnsafe};
 use sc_tracing::block::TracingExecuteBlock;
 use sp_api::{CallApiAt, Metadata, ProvideRuntimeApi};
 use sp_blockchain::{HeaderBackend, HeaderMetadata};
@@ -221,10 +221,12 @@ where
 {
 	fn call(
 		&self,
+		ext: &Extensions,
 		method: String,
 		data: Bytes,
 		block: Option<Block::Hash>,
 	) -> Result<Bytes, Error> {
+		check_runtime_call_if_safe(ext, &method)?;
 		self.backend.call(block, method, data).map_err(Into::into)
 	}
 

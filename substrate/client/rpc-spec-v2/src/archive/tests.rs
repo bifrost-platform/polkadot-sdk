@@ -482,6 +482,30 @@ async fn archive_call() {
 }
 
 #[tokio::test]
+async fn archive_call_unbounded_runtime_calls_are_rpc_unsafe() {
+	let (client, mut api) = setup_api();
+	let genesis_hash = format!("{:?}", client.chain_info().genesis_hash);
+	let alice_id = hex_string(&Sr25519Keyring::Alice.to_account_id().encode());
+
+	api.extensions_mut().insert(sc_rpc::DenyUnsafe::Yes);
+	let err = api
+		.call::<_, serde_json::Value>(
+			"archive_v1_call",
+			[&genesis_hash, "Core_initialize_block", "0x00"],
+		)
+		.await
+		.unwrap_err();
+	assert_matches!(err, Error::JsonRpc(err) if err.message() == "RPC call is unsafe to be called externally");
+
+	// Other runtime calls stay safe.
+	let result: MethodResult = api
+		.call("archive_v1_call", [&genesis_hash, "AccountNonceApi_account_nonce", &alice_id])
+		.await
+		.unwrap();
+	assert_eq!(result, MethodResult::ok("0x0000000000000000"));
+}
+
+#[tokio::test]
 async fn archive_storage_hashes_values() {
 	let (client, api) = setup_api();
 

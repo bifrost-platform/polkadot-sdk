@@ -469,6 +469,9 @@ where
 		function: String,
 		call_parameters: String,
 	) -> ResponsePayload<'static, MethodResponse> {
+		if let Err(err) = sc_rpc::check_runtime_call_if_safe(ext, &function) {
+			return ResponsePayload::error(err);
+		}
 		let call_parameters = match parse_hex_param(call_parameters) {
 			Ok(hex) => Bytes::from(hex),
 			Err(err) => return ResponsePayload::error(err),

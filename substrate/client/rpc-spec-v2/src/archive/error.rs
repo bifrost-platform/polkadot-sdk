@@ -32,6 +32,9 @@ pub enum Error {
 	/// Failed to fetch leaves.
 	#[error("Failed to fetch leaves of the chain: {0}")]
 	FetchLeaves(String),
+	/// The runtime call is unsafe to be called externally.
+	#[error(transparent)]
+	Unsafe(#[from] sc_rpc::UnsafeRpcError),
 }
 
 // Base code for all `archive` errors.
@@ -51,6 +54,7 @@ impl From<Error> for ErrorObject<'static> {
 			Error::InvalidParam(_) => ErrorObject::owned(INVALID_PARAM_ERROR, msg, None::<()>),
 			Error::RuntimeCall(_) => ErrorObject::owned(RUNTIME_CALL_ERROR, msg, None::<()>),
 			Error::FetchLeaves(_) => ErrorObject::owned(FETCH_LEAVES_ERROR, msg, None::<()>),
+			Error::Unsafe(e) => e.into(),
 		}
 		.into()
 	}

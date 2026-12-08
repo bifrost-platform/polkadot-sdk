@@ -32,6 +32,27 @@ pub fn check_if_safe(ext: &jsonrpsee::Extensions) -> Result<(), UnsafeRpcError> 
 	}
 }
 
+/// Checks if a runtime call made through a generic call RPC (`state_call`, `archive_v1_call`,
+/// `chainHead_v1_call`) is safe to be called externally.
+///
+/// Bifrost: denies the runtime methods whose cost the caller controls: EVM execution with a
+/// caller-chosen gas limit, and block execution with a caller-supplied header or extrinsics.
+/// A runtime can only cap them for its own blocks, as a call at an older block runs that
+/// block's code.
+pub fn check_runtime_call_if_safe(
+	ext: &jsonrpsee::Extensions,
+	method: &str,
+) -> Result<(), UnsafeRpcError> {
+	const PREFIXES: [&str; 3] = ["EthereumRuntimeRPCApi_", "DebugRuntimeApi_", "BlockBuilder_"];
+	let unbounded = PREFIXES.iter().any(|prefix| method.starts_with(prefix)) ||
+		matches!(method, "Core_execute_block" | "Core_initialize_block");
+	if unbounded {
+		check_if_safe(ext)
+	} else {
+		Ok(())
+	}
+}
+
 /// Signifies whether a potentially unsafe RPC should be denied.
 #[derive(Clone, Copy, Debug)]
 pub enum DenyUnsafe {

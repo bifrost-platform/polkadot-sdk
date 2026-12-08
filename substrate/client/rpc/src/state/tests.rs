@@ -202,7 +202,12 @@ async fn should_call_contract() {
 	let (client, _child) = new_full(client, test_executor(), None);
 
 	assert_matches!(
-		client.call("balanceOf".into(), Bytes(vec![1, 2, 3]), Some(genesis_hash).into()),
+		client.call(
+			&allow_unsafe(),
+			"balanceOf".into(),
+			Bytes(vec![1, 2, 3]),
+			Some(genesis_hash).into()
+		),
 		Err(Error::Client(_))
 	)
 }
@@ -612,6 +617,38 @@ async fn get_keys_is_rpc_unsafe() {
 		.call::<_, Vec<StorageKey>>("childstate_getKeys", child_params)
 		.await
 		.is_ok());
+}
+
+#[tokio::test]
+async fn unbounded_runtime_calls_are_rpc_unsafe() {
+	let client = Arc::new(substrate_test_runtime_client::new());
+	let (api, _child) = new_full(client, test_executor(), None);
+	let mut api_rpc = api.into_rpc();
+	let unsafe_err = "RPC call is unsafe to be called externally";
+
+	api_rpc.extensions_mut().insert(DenyUnsafe::Yes);
+	for method in [
+		"EthereumRuntimeRPCApi_create",
+		"DebugRuntimeApi_trace_call",
+		"BlockBuilder_apply_extrinsic",
+		"Core_execute_block",
+		"Core_initialize_block",
+	] {
+		let err = api_rpc.call::<_, Bytes>("state_call", (method, Bytes(vec![]))).await;
+		assert_matches!(err, Err(RpcError::JsonRpc(e)) if e.message() == unsafe_err, "{method}");
+	}
+	// Other runtime calls stay safe.
+	assert!(api_rpc
+		.call::<_, Bytes>("state_call", ("Core_version", Bytes(vec![])))
+		.await
+		.is_ok());
+
+	// Reaches the runtime, which rejects the empty header.
+	api_rpc.extensions_mut().insert(DenyUnsafe::No);
+	let err = api_rpc
+		.call::<_, Bytes>("state_call", ("Core_initialize_block", Bytes(vec![])))
+		.await;
+	assert_matches!(err, Err(RpcError::JsonRpc(e)) if e.message() != unsafe_err);
 }
 
 #[tokio::test]
