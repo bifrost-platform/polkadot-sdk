@@ -38,7 +38,7 @@ pub fn check_if_safe(ext: &jsonrpsee::Extensions) -> Result<(), UnsafeRpcError> 
 /// Bifrost: denies the runtime methods whose cost the caller controls: EVM execution with a
 /// caller-chosen gas limit, and block execution with a caller-supplied header or extrinsics.
 /// A runtime can only cap them for its own blocks, as a call at an older block runs that
-/// block's code.
+/// block's code. The light client request handler (`sc-network-light`) refuses the same methods.
 pub fn check_runtime_call_if_safe(
 	ext: &jsonrpsee::Extensions,
 	method: &str,

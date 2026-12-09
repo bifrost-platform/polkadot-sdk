@@ -73,6 +73,15 @@ const CALL_WORKERS_WARNING_THRESHOLD: usize = 16;
 /// default heap of 128 MiB.
 const CALL_WORKER_MEMORY_MIB: usize = 128;
 
+/// Bifrost: whether a remote call request must not run `method`, because the caller controls its
+/// cost: EVM execution with a caller-chosen gas limit, and block execution with a caller-supplied
+/// header or extrinsics. The same methods `sc_rpc_api::check_runtime_call_if_safe` denies.
+fn is_unbounded_runtime_call(method: &str) -> bool {
+	const PREFIXES: [&str; 3] = ["EthereumRuntimeRPCApi_", "DebugRuntimeApi_", "BlockBuilder_"];
+	PREFIXES.iter().any(|prefix| method.starts_with(prefix)) ||
+		matches!(method, "Core_execute_block" | "Core_initialize_block")
+}
+
 /// Handler for incoming light client requests from a remote peer.
 pub struct LightClientRequestHandler<B, Client> {
 	request_receiver: async_channel::Receiver<IncomingRequest>,
@@ -386,6 +395,15 @@ where
 
 		let block = Decode::decode(&mut request.block.as_ref())?;
 
+		if is_unbounded_runtime_call(&request.method) {
+			debug!("Refused remote call request from {} ({}).", peer, request.method);
+			return Ok(schema::v1::light::Response {
+				response: Some(schema::v1::light::response::Response::RemoteCallResponse(
+					schema::v1::light::RemoteCallResponse { proof: None },
+				)),
+			});
+		}
+
 		let response = match self.client.execution_proof(
 			block,
 			&request.method,
@@ -694,6 +712,40 @@ mod tests {
 		// Executing the abandoned call would take at least `2 * timeout`.
 		assert!(started.elapsed() < 2 * timeout);
 		wait(busy);
+	}
+
+	#[test]
+	fn unbounded_runtime_calls_are_refused() {
+		use sp_runtime::traits::Header as _;
+
+		let handler = TestHandler::start(Duration::from_secs(60), 1);
+		let header = substrate_test_runtime_client::runtime::Header::new(
+			1,
+			Default::default(),
+			Default::default(),
+			Decode::decode(&mut &handler.genesis_hash[..]).unwrap(),
+			Default::default(),
+		);
+		let mut request = call_request(handler.genesis_hash.clone(), "Core_initialize_block");
+		if let Request::RemoteCallRequest(call) = &mut request {
+			call.data = header.encode();
+		}
+
+		// Without the check, this call runs and is proven.
+		assert_eq!(call_proof(wait(handler.send(request))), None);
+
+		for method in [
+			"EthereumRuntimeRPCApi_call",
+			"DebugRuntimeApi_trace_transaction",
+			"BlockBuilder_apply_extrinsic",
+			"Core_execute_block",
+			"Core_initialize_block",
+		] {
+			assert!(is_unbounded_runtime_call(method), "{method}");
+		}
+		for method in ["Core_version", "Metadata_metadata", "AccountNonceApi_account_nonce"] {
+			assert!(!is_unbounded_runtime_call(method), "{method}");
+		}
 	}
 
 	#[test]
