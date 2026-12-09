@@ -666,3 +666,31 @@ fn test_rustix_version_matches_with_wasmtime() {
 		);
 	}
 }
+
+#[test]
+fn pooled_runtime_has_a_slot_for_every_instance_it_lets_run() {
+	for strategy in [InstantiationStrategy::Pooling, InstantiationStrategy::PoolingCopyOnWrite] {
+		let builder = RuntimeBuilder::new(strategy);
+		let runtime = crate::create_runtime::<HostFunctions>(builder.blob(), builder.config())
+			.expect("cannot create runtime");
+
+		assert_eq!(runtime.instance_limit(), 128);
+		// Past the pool size the next instantiation would fail instead of waiting.
+		let instances = runtime.instantiate_at_once(runtime.instance_limit()).unwrap();
+		assert_eq!(instances.len(), 128);
+	}
+}
+
+#[test]
+fn recreated_runtime_keeps_the_higher_instance_limit() {
+	for strategy in [
+		InstantiationStrategy::RecreateInstance,
+		InstantiationStrategy::RecreateInstanceCopyOnWrite,
+	] {
+		let builder = RuntimeBuilder::new(strategy);
+		let runtime = crate::create_runtime::<HostFunctions>(builder.blob(), builder.config())
+			.expect("cannot create runtime");
+
+		assert_eq!(runtime.instance_limit(), 1024);
+	}
+}

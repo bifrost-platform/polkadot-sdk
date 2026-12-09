@@ -45,7 +45,12 @@ use std::{
 };
 use wasmtime::{AsContext, Cache, CacheConfig, Engine, Memory};
 
+/// Most instances one engine can run at once; further calls wait for one to finish.
 const MAX_INSTANCE_COUNT: u32 = 1024;
+/// The same limit for the pooling strategies, where it is also the pool size. Each pool slot
+/// reserves 4 GiB of address space up front, and every cached runtime has two engines, so 1024
+/// slots use up the address space after about 15 runtimes.
+const MAX_POOLED_INSTANCE_COUNT: u32 = 128;
 
 #[derive(Default)]
 pub(crate) struct StoreData {
@@ -113,17 +118,19 @@ impl Drop for ReleaseInstanceHandle {
 
 /// Keeps track on the number of parallel instances.
 ///
-/// The runtime cache keeps track on the number of parallel instances. The maximum number in the
-/// cache is less than what we have configured as [`MAX_INSTANCE_COUNT`] for wasmtime. However, the
-/// cache will create on demand instances if required. This instance counter will ensure that we are
-/// blocking when we are trying to create too many instances.
-#[derive(Default)]
+/// Every call creates its own instance and drops it when done, whatever the size of the runtime
+/// cache's instance pool. This counter makes a call block while `limit` instances are running.
 pub(crate) struct InstanceCounter {
 	counter: Mutex<u32>,
 	wait_for_instance: parking_lot::Condvar,
+	limit: u32,
 }
 
 impl InstanceCounter {
+	fn new(limit: u32) -> Self {
+		Self { counter: Default::default(), wait_for_instance: Default::default(), limit }
+	}
+
 	/// Acquire an instance.
 	///
 	/// Blocks if there is no free instance available.
@@ -133,7 +140,7 @@ impl InstanceCounter {
 	pub fn acquire_instance(self: Arc<Self>) -> ReleaseInstanceHandle {
 		let mut counter = self.counter.lock();
 
-		while *counter >= MAX_INSTANCE_COUNT {
+		while *counter >= self.limit {
 			self.wait_for_instance.wait(&mut counter);
 		}
 		*counter += 1;
@@ -349,11 +356,11 @@ fn common_config(semantics: &Semantics) -> std::result::Result<wasmtime::Config,
 			// set at instantiation time, which may vary between calls (e.g. doubled
 			// for block import). The pool must accommodate the largest possible limit.
 			.max_memory_size(MAX_WASM_PAGES as usize * WASM_PAGE_SIZE as usize)
-			.total_tables(MAX_INSTANCE_COUNT)
-			.total_memories(MAX_INSTANCE_COUNT)
+			.total_tables(MAX_POOLED_INSTANCE_COUNT)
+			.total_memories(MAX_POOLED_INSTANCE_COUNT)
 			// This determines how many instances of the module can be
 			// instantiated in parallel from the same `Module`.
-			.total_core_instances(MAX_INSTANCE_COUNT);
+			.total_core_instances(MAX_POOLED_INSTANCE_COUNT);
 
 		config.allocation_strategy(wasmtime::InstanceAllocationStrategy::Pooling(pooling_config));
 	}
@@ -675,13 +682,43 @@ where
 		epoch::spawn_ticker(&engine)?;
 	}
 
+	// A pooling engine fails an instantiation once the pool is full, so wait before that.
+	let instance_limit = match config.semantics.instantiation_strategy {
+		InstantiationStrategy::Pooling | InstantiationStrategy::PoolingCopyOnWrite => {
+			MAX_POOLED_INSTANCE_COUNT
+		},
+		InstantiationStrategy::RecreateInstance |
+		InstantiationStrategy::RecreateInstanceCopyOnWrite => MAX_INSTANCE_COUNT,
+	};
+
 	Ok(WasmtimeRuntime {
 		engine,
 		instance_pre: Arc::new(instance_pre),
 		instantiation_strategy,
-		instance_counter: Default::default(),
+		instance_counter: Arc::new(InstanceCounter::new(instance_limit)),
 		epoch_interruption,
 	})
+}
+
+#[cfg(test)]
+impl WasmtimeRuntime {
+	pub(crate) fn instance_limit(&self) -> u32 {
+		self.instance_counter.limit
+	}
+
+	/// Creates `count` instances that are all alive at the same time.
+	pub(crate) fn instantiate_at_once(&self, count: u32) -> Result<Vec<InstanceWrapper>> {
+		(0..count)
+			.map(|_| {
+				InstanceWrapper::new(
+					&self.engine,
+					&self.instance_pre,
+					self.instance_counter.clone(),
+					HeapAllocStrategy::Static { extra_pages: 0 },
+				)
+			})
+			.collect()
+	}
 }
 
 fn prepare_blob_for_compilation(
